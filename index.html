@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fulmine</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 15px;
+  background: #171d35;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+h1 { color: #ffd43b; }
+canvas {
+  display: block;
+  width: min(900px, 100%);
+  height: auto;
+  margin: 15px auto;
+  border: 4px solid white;
+  border-radius: 12px;
+  background: #a9dcf5;
+}
+#message {
+  color: #ffd43b;
+  font-weight: bold;
+  min-height: 25px;
+}
+</style>
+</head>
+<body>
+
+<h1>⚡ FULMINE ⚡</h1>
+<p>INVIO: inizia | SPAZIO: salta | SHIFT: super velocità</p>
+<canvas id="game" width="900" height="400"></canvas>
+<div id="message">Caricamento delle immagini...</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const message = document.getElementById("message");
+
+const files = [
+  "run1.png", "run2.png", "run3.png",
+  "run4.png", "run5.png", "run6.png",
+  "jump.png", "dash.png", "enemy.png", "person.png"
+];
+
+const images = {};
+let spritesReady = false;
+
+let gameState = "MENU";
+let lastTime = 0;
+let animationTime = 0;
+let score = 0;
+let level = 1;
+let previousLevel = 1;
+let levelMessageTimer = 0;
+let energy = 100;
+let savedPeople = 0;
+let spawnTimer = 0;
+let personTimer = 0;
+let enemies = [];
+let people = [];
+
+const groundY = 345;
+const gravity = 1800;
+const jumpPower = -680;
+
+const player = {
+  x: 100,
+  y: groundY - 75,
+  w: 65,
+  h: 75,
+  vy: 0,
+  onGround: true,
+  dashing: false
+};
+
+const keys = { space: false, shift: false };
+
+// CARICAMENTO IMMAGINI
+function loadImage(file) {
+  return new Promise(resolve => {
+    const img = new Image();
+
+    img.onload = () => {
+      images[file] = img;
+      resolve(true);
+    };
+
+    img.onerror = () => {
+      console.error("Immagine non caricata:", file);
+      resolve(false);
+    };
+
+    img.src = new URL("./sprites/" + file, location.href).href;
+  });
+}
+
+async function loadSprites() {
+  message.textContent = "Caricamento immagini...";
+
+  await Promise.all(files.map(loadImage));
+
+  if (!images["run3.png"] && images["run2.png"])
+    images["run3.png"] = images["run2.png"];
+
+  if (!images["run4.png"] && images["run5.png"])
+    images["run4.png"] = images["run5.png"];
+
+  const required = files.filter(f =>
+    f !== "run3.png" && f !== "run4.png"
+  );
+
+  const missing = required.filter(f => !images[f]);
+
+  if (missing.length === 0) {
+    spritesReady = true;
+    message.textContent = "Immagini caricate! Premi INVIO per giocare.";
+  } else {
+    message.textContent = "Immagini mancanti: " + missing.join(", ");
+  }
+
+  draw();
+}
+
+// SFONDO
+function drawBackground() {
+  const sky = ctx.createLinearGradient(0, 0, 0, 400);
+  sky.addColorStop(0, "#72c8f0");
+  sky.addColorStop(1, "#d9f3ff");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 900, 400);
+
+  // Sole
+  ctx.fillStyle = "#ffdc55";
+  ctx.beginPath();
+  ctx.arc(760, 75, 38, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Città
+  for (let i = 0; i < 10; i++) {
+    const x = i * 105;
+    const h = 90 + (i % 4) * 25;
+
+    ctx.fillStyle = "#8196b5";
+    ctx.fillRect(x, groundY - h, 75, h);
+
+    ctx.fillStyle = "#e8f4ff";
+    for (let j = 0; j < 3; j++) {
+      ctx.fillRect(x + 12, groundY - 75 + j * 22, 12, 12);
+      ctx.fillRect(x + 42, groundY - 75 + j * 22, 12, 12);
+    }
+  }
+
+  // Strada e prato
+  ctx.fillStyle = "#399b54";
+  ctx.fillRect(0, groundY, 900, 55);
+  ctx.fillStyle = "#27783e";
+  ctx.fillRect(0, groundY + 12, 900, 8);
+}
+
+// GIOCATORE
+function drawPlayer() {
+  let sprite;
+
+  if (player.dashing && images["dash.png"]) {
+    sprite = images["dash.png"];
+  } else if (!player.onGround && images["jump.png"]) {
+    sprite = images["jump.png"];
+  } else {
+    const frame = Math.floor(animationTime / 0.10) % 6 + 1;
+    sprite = images["run" + frame + ".png"];
+  }
+
+  if (sprite) {
+    ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
+  } else {
+    ctx.fillStyle = "#ffcc33";
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+  }
+}
+
+// PERSONE E NEMICI
+function drawObjects() {
+  for (const enemy of enemies) {
+    if (images["enemy.png"]) {
+      ctx.drawImage(images["enemy.png"],
+        enemy.x, enemy.y, enemy.w, enemy.h);
+    } else {
+      ctx.fillStyle = "red";
+      ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+    }
+  }
+
+  for (const person of people) {
+    // Cerchio luminoso per evidenziare chi deve essere salvato
+    ctx.fillStyle = "rgba(255,220,60,0.35)";
+    ctx.beginPath();
+    ctx.arc(person.x + person.w / 2,
+            person.y + person.h / 2, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (images["person.png"]) {
+      ctx.drawImage(images["person.png"],
+        person.x, person.y, person.w, person.h);
+    } else {
+      ctx.fillStyle = "purple";
+      ctx.fillRect(person.x, person.y, person.w, person.h);
+    }
+
+    ctx.fillStyle = "#172033";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("AIUTAMI!", person.x + person.w / 2, person.y - 8);
+    ctx.textAlign = "left";
+  }
+}
+
+// PUNTEGGIO E HUD
+function drawHUD() {
+  ctx.fillStyle = "#172033";
+  ctx.font = "bold 19px Arial";
+  ctx.fillText("PUNTI: " + Math.floor(score), 20, 27);
+  ctx.fillText("LIVELLO: " + level, 20, 52);
+  ctx.fillText("❤️ SALVATI: " + savedPeople, 20, 78);
+
+  ctx.fillText("ENERGIA", 700, 25);
+  ctx.fillStyle = "#333";
+  ctx.fillRect(700, 35, 150, 15);
+  ctx.fillStyle = energy > 25 ? "#39d353" : "#ff4545";
+  ctx.fillRect(700, 35, 150 * energy / 100, 15);
+}
+
+// SCHERMATE
+function drawOverlay(title, subtitle) {
+  ctx.fillStyle = "rgba(0,0,0,0.65)";
+  ctx.fillRect(150, 115, 600, 150);
+
+  ctx.fillStyle = "white";
+  ctx.textAlign = "center";
+  ctx.font = "bold 38px Arial";
+  ctx.fillText(title, 450, 165);
+
+  ctx.font = "21px Arial";
+  ctx.fillText(subtitle, 450, 205);
+  ctx.textAlign = "left";
+}
+
+function draw() {
+  drawBackground();
+  drawObjects();
+  drawPlayer();
+  drawHUD();
+
+  if (gameState === "MENU") {
+    drawOverlay("⚡ FULMINE ⚡",
+      spritesReady ? "Premi INVIO per iniziare" : "Caricamento...");
+  }
+
+  if (gameState === "GAMEOVER") {
+    drawOverlay("GAME OVER",
+      "Punti: " + Math.floor(score) +
+      " | Persone salvate: " + savedPeople +
+      " | Premi INVIO");
+  }
+}
+
+// INIZIO PARTITA
+function startGame() {
+  if (!spritesReady) return;
+
+  score = 0;
+  level = 1;
+  energy = 100;
+  savedPeople = 0;
+  spawnTimer = 0;
+  personTimer = 0;
+  animationTime = 0;
+
+  enemies = [];
+  people = [];
+
+  player.x = 100;
+  player.y = groundY - player.h;
+  player.vy = 0;
+  player.onGround = true;
+  player.dashing = false;
+
+  gameState = "PLAY";
+  message.textContent = "Salva più persone possibile!";
+}
+
+// TASTIERA
+document.addEventListener("keydown", event => {
+  if (event.code === "Space" || event.code === "ArrowUp") {
+    event.preventDefault();
+    keys.space = true;
+  }
+
+  if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+    keys.shift = true;
+  }
+
+  if (event.code === "Enter" &&
+      (gameState === "MENU" || gameState === "GAMEOVER")) {
+    startGame();
+  }
+});
+
+document.addEventListener("keyup", event => {
+  if (event.code === "Space" || event.code === "ArrowUp")
+    keys.space = false;
+
+  if (event.code === "ShiftLeft" || event.code === "ShiftRight")
+    keys.shift = false;
+});
+
+// COLLISIONI
+function collides(a, b) {
+  return a.x < b.x + b.w &&
+         a.x + a.w > b.x &&
+         a.y < b.y + b.h &&
+         a.y + a.h > b.y;
+}
+
+// AGGIORNAMENTO
+function update(dt) {
+  if (gameState !== "PLAY") return;
+
+  score += dt * 5;
+
+level = Math.min(Math.floor(score / 500) + 1, 9);
+
+if (level > previousLevel) {
+  previousLevel = level;
+  levelMessageTimer = 2;
+}
+
+if (levelMessageTimer > 0) {
+  levelMessageTimer -= dt;
+}
+
+animationTime += dt;
+  // SALTO
+  if (keys.space && player.onGround) {
+    player.vy = jumpPower;
+    player.onGround = false;
+  }
+
+  // DASH
+  player.dashing = keys.shift && energy > 0;
+
+  if (player.dashing) {
+    energy -= 45 * dt;
+  } else {
+    energy += 20 * dt;
+  }
+
+  energy = Math.max(0, Math.min(100, energy));
+
+  // FISICA
+  player.vy += gravity * dt;
+  player.y += player.vy * dt;
+
+  if (player.y + player.h >= groundY) {
+    player.y = groundY - player.h;
+    player.vy = 0;
+    player.onGround = true;
+  }
+
+  // GENERAZIONE NEMICI
+  spawnTimer += dt;
+
+  if (spawnTimer > Math.max(0.8, 1.8 - level * 0.08)) {
+    spawnTimer = 0;
+    enemies.push({
+      x: 920,
+      y: groundY - 48,
+      w: 48,
+      h: 48,
+      speed: 260 + level * 20
+    });
+  }
+
+  // GENERAZIONE PERSONE DA SALVARE
+  personTimer += dt;
+
+  if (personTimer > 4.5) {
+    personTimer = 0;
+
+    people.push({
+      x: 920,
+      y: groundY - 65,
+      w: 42,
+      h: 65,
+      speed: 230
+    });
+  }
+
+  // MOVIMENTO NEMICI
+  for (const enemy of enemies) {
+    enemy.x -= enemy.speed * dt;
+  }
+
+  enemies = enemies.filter(e => e.x + e.w > 0);
+
+  // MOVIMENTO PERSONE
+  for (const person of people) {
+    person.x -= person.speed * dt;
+  }
+
+  people = people.filter(p => p.x + p.w > 0);
+
+  // URTO CONTRO NEMICI
+  for (const enemy of enemies) {
+    if (collides(player, enemy)) {
+      if (player.dashing) {
+        enemy.x = -1000;
+        score += 10;
+      } else {
+        gameState = "GAMEOVER";
+        message.textContent = "Partita terminata!";
+      }
+    }
+  }
+
+  // SALVATAGGIO PERSONE
+  for (const person of people) {
+    if (collides(player, person)) {
+      person.x = -1000;
+      savedPeople++;
+      score += 25;
+      message.textContent =
+        "❤️ Persona salvata! Totale: " + savedPeople;
+    }
+  }
+
+  enemies = enemies.filter(e => e.x > -100);
+  people = people.filter(p => p.x > -100);
+}
+
+// CICLO DI GIOCO
+function loop(timestamp) {
+  const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.04);
+  lastTime = timestamp;
+
+  update(dt);
+  draw();
+
+  requestAnimationFrame(loop);
+}
+
+loadSprites();
+requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>
