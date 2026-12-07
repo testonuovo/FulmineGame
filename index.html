@@ -192,7 +192,7 @@ const player = {
 };
 
 const keys = {
-  space: false,
+  space:false,
   shift: false
 };
 
@@ -304,7 +304,7 @@ function drawPlayer() {
   }
 
   if (sprite) {
-    ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
+    ctx.draw.Image(sprite, player.x, player.y, player.w, player.h);
   } else {
     ctx.fillStyle = "#ffcc33";
     ctx.fillRect(player.x, player.y, player.w, player.h);
