@@ -658,10 +658,8 @@ for (const enemy of enemies) {
   // MOVIMENTO PERSONE
 
   for (const person of people) {
-    person.x -= person.speed * dt;
-  }
-
-  people = people.filter(p => p.x + p.w > 0);
+  person.x -= person.speed * movementMultiplier * dt;
+}
 
   // URTO CONTRO NEMICI
 
