@@ -645,13 +645,15 @@ function update(dt) {
     });
   }
 
+ 
+
   // MOVIMENTO NEMICI
 
-  for (const enemy of enemies) {
-    enemy.x -= enemy.speed * dt;
-  }
+const movementMultiplier = player.dashing ? 1.8 : 1.25;
 
-  enemies = enemies.filter(e => e.x + e.w > 0);
+for (const enemy of enemies) {
+  enemy.x -= enemy.speed * movementMultiplier * dt;
+}
 
   // MOVIMENTO PERSONE
 
