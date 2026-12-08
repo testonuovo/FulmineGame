@@ -304,7 +304,7 @@ function drawPlayer() {
   }
 
   if (sprite) {
-    ctx.DrawImage(sprite, player.x, player.y, player.w, player.h);
+    ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
   } else {
     ctx.fillStyle = "#ffcc33";
     ctx.fillRect(player.x, player.y, player.w, player.h);
