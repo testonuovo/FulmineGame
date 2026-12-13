@@ -430,7 +430,54 @@ function draw() {
     );
   }
 }
+// MUSICA ARCADE ANNI '80
+let audioContext;
+let musicTimer;
+let musicEnabled = true;
 
+function startMusic() {
+  if (!musicEnabled) return;
+
+  if (!audioContext) {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  audioContext.resume();
+
+  if (musicTimer) return;
+
+  const notes = [262, 330, 392, 523, 392, 330, 294, 392];
+  let index = 0;
+
+  musicTimer = setInterval(() => {
+    const oscillator = audioContext.createOscillator();
+    const volume = audioContext.createGain();
+
+    oscillator.type = "square";
+    oscillator.frequency.value = notes[index % notes.length];
+
+    volume.gain.setValueAtTime(0.035, audioContext.currentTime);
+    volume.gain.exponentialRampToValueAtTime(
+      0.001,
+      audioContext.currentTime + 0.16
+    );
+
+    oscillator.connect(volume);
+    volume.connect(audioContext.destination);
+
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.16);
+
+    index++;
+  }, 200);
+}
+
+function stopMusic() {
+  if (musicTimer) {
+    clearInterval(musicTimer);
+    musicTimer = null;
+  }
+}
 // INIZIO PARTITA
 
 function startGame() {
@@ -460,7 +507,7 @@ function startGame() {
   keys.shift = false;
 
   gameState = "PLAY";
-
+  startMusic();
   message.textContent = "Salva più persone possibile!";
 }
 
