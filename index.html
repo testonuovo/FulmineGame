@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+!DOCTYPE html>
 <html lang="it">
 <head>
 <meta charset="UTF-8">
@@ -51,7 +51,7 @@ canvas {
   display: none;
   justify-content: center;
   align-items: center;
-  gap: 45px;
+  gap: 20px;
   margin: 15px auto;
   padding: 5px;
 }
@@ -62,7 +62,7 @@ canvas {
   border: 3px solid white;
   border-radius: 50%;
   color: white;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: bold;
   touch-action: none;
   user-select: none;
@@ -78,20 +78,20 @@ canvas {
   background: #d97706;
 }
 
+#shieldButton {
+  background: #168bba;
+}
+
 .touchButton:active {
   transform: scale(0.92);
   filter: brightness(1.2);
 }
-
-/* Mostra i pulsanti sui dispositivi touch */
 
 @media (hover: none), (pointer: coarse) {
   #mobileControls {
     display: flex;
   }
 }
-
-/* Adattamento ai cellulari */
 
 @media (max-width: 500px) {
   body {
@@ -107,13 +107,13 @@ canvas {
   }
 
   #mobileControls {
-    gap: 35px;
+    gap: 10px;
   }
 
   .touchButton {
     width: 75px;
     height: 75px;
-    font-size: 14px;
+    font-size: 12px;
   }
 }
 </style>
@@ -123,11 +123,9 @@ canvas {
 
 <h1>⚡ FULMINE ⚡</h1>
 
-<p>INVIO: inizia | SPAZIO: salta | SHIFT: super velocità</p>
+<p>INVIO: inizia | SPAZIO: salta | SHIFT: dash | C: scudo</p>
 
 <canvas id="game" width="900" height="400"></canvas>
-
-<!-- PULSANTI TOUCH -->
 
 <div id="mobileControls">
 
@@ -137,6 +135,10 @@ canvas {
 
   <button id="dashButton" class="touchButton" type="button">
     ⚡ DASH
+  </button>
+
+  <button id="shieldButton" class="touchButton" type="button">
+    🛡️ SCUDO
   </button>
 
 </div>
@@ -152,6 +154,7 @@ const message = document.getElementById("message");
 
 const jumpButton = document.getElementById("jumpButton");
 const dashButton = document.getElementById("dashButton");
+const shieldButton = document.getElementById("shieldButton");
 
 const files = [
   "run1.png", "run2.png", "run3.png",
@@ -188,13 +191,17 @@ const player = {
   h: 75,
   vy: 0,
   onGround: true,
-  dashing: false
+  dashing: false,
+  shieldActive: false,
+  shieldTimer: 0
 };
 
 const keys = {
-  space:false,
+  space: false,
   shift: false
 };
+
+let shieldRequested = false;
 
 // CARICAMENTO IMMAGINI
 
@@ -303,6 +310,34 @@ function drawPlayer() {
     sprite = images["run" + frame + ".png"];
   }
 
+  // AURA DELLO SCUDO
+
+  if (player.shieldActive) {
+    const pulse = Math.sin(animationTime * 12) * 4;
+
+    ctx.save();
+
+    ctx.strokeStyle = "#36d9ff";
+    ctx.lineWidth = 5;
+    ctx.shadowColor = "#00bfff";
+    ctx.shadowBlur = 20;
+
+    ctx.beginPath();
+    ctx.ellipse(
+      player.x + player.w / 2,
+      player.y + player.h / 2,
+      48 + pulse,
+      55 + pulse,
+      0, 0, Math.PI * 2
+    );
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(30,190,255,0.15)";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   if (sprite) {
     ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
   } else {
@@ -379,6 +414,18 @@ function drawHUD() {
 
   ctx.fillStyle = energy > 25 ? "#39d353" : "#ff4545";
   ctx.fillRect(700, 35, 150 * energy / 100, 15);
+
+  ctx.fillStyle = "#172033";
+  ctx.font = "bold 14px Arial";
+
+  if (player.shieldActive) {
+    ctx.fillText(
+      "SCUDO: " + player.shieldTimer.toFixed(1) + "s",
+      700, 70
+    );
+  } else {
+    ctx.fillText("SCUDO: SPENTO", 700, 70);
+  }
 }
 
 // SCHERMATE
@@ -430,7 +477,9 @@ function draw() {
     );
   }
 }
+
 // MUSICA ARCADE ANNI '80
+
 let audioContext;
 let musicTimer;
 let musicEnabled = true;
@@ -478,10 +527,13 @@ function stopMusic() {
     musicTimer = null;
   }
 }
+
 // INIZIO PARTITA
 
 function startGame() {
   if (!spritesReady) return;
+
+  stopMusic();
 
   score = 0;
   level = 1;
@@ -502,13 +554,44 @@ function startGame() {
   player.vy = 0;
   player.onGround = true;
   player.dashing = false;
+  player.shieldActive = false;
+  player.shieldTimer = 0;
 
   keys.space = false;
   keys.shift = false;
+  shieldRequested = false;
 
   gameState = "PLAY";
   startMusic();
+
   message.textContent = "Salva più persone possibile!";
+}
+
+// ATTIVAZIONE SCUDO
+
+function activateShield() {
+  if (gameState !== "PLAY") return;
+
+  if (player.shieldActive) return;
+
+  if (energy < 25) {
+    message.textContent = "Energia insufficiente per lo scudo!";
+    return;
+  }
+
+  energy -= 25;
+
+  player.shieldActive = true;
+  player.shieldTimer = 5;
+
+  message.textContent = "🛡️ SCUDO ATTIVATO!";
+}
+
+// DISATTIVAZIONE SCUDO
+
+function deactivateShield() {
+  player.shieldActive = false;
+  player.shieldTimer = 0;
 }
 
 // TASTIERA
@@ -527,6 +610,10 @@ document.addEventListener("keydown", event => {
     event.code === "ShiftRight"
   ) {
     keys.shift = true;
+  }
+
+  if (event.code === "KeyC" && !event.repeat) {
+    shieldRequested = true;
   }
 
   if (
@@ -577,6 +664,7 @@ function setupTouchButton(button, keyName) {
 
   button.addEventListener("pointerup", releaseButton);
   button.addEventListener("pointercancel", releaseButton);
+
   button.addEventListener("lostpointercapture", () => {
     keys[keyName] = false;
   });
@@ -584,6 +672,17 @@ function setupTouchButton(button, keyName) {
 
 setupTouchButton(jumpButton, "space");
 setupTouchButton(dashButton, "shift");
+
+// PULSANTE SCUDO TOUCH
+
+shieldButton.addEventListener("pointerdown", event => {
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (gameState === "PLAY") {
+    shieldRequested = true;
+  }
+});
 
 // TOCCANDO IL GIOCO SI INIZIA O SI RICOMINCIA
 
@@ -629,6 +728,24 @@ function update(dt) {
   }
 
   animationTime += dt;
+
+  // RICHIESTA DI ATTIVAZIONE SCUDO
+
+  if (shieldRequested) {
+    activateShield();
+    shieldRequested = false;
+  }
+
+  // DURATA SCUDO
+
+  if (player.shieldActive) {
+    player.shieldTimer -= dt;
+
+    if (player.shieldTimer <= 0) {
+      deactivateShield();
+      message.textContent = "Scudo disattivato!";
+    }
+  }
 
   // SALTO
 
@@ -692,48 +809,69 @@ function update(dt) {
     });
   }
 
- 
-
   // MOVIMENTO NEMICI
 
-const movementMultiplier = player.dashing ? 1.8 : 1.25;
+  const movementMultiplier = player.dashing ? 1.8 : 1.25;
 
-for (const enemy of enemies) {
-  enemy.x -= enemy.speed * movementMultiplier * dt;
-}
+  for (const enemy of enemies) {
+    enemy.x -= enemy.speed * movementMultiplier * dt;
+  }
 
   // MOVIMENTO PERSONE
 
   for (const person of people) {
-  person.x -= person.speed * movementMultiplier * dt;
-}
+    person.x -= person.speed * movementMultiplier * dt;
+  }
 
   // URTO CONTRO NEMICI
 
   for (const enemy of enemies) {
     if (collides(player, enemy)) {
-      if (player.dashing) {
+
+      if (player.shieldActive) {
         enemy.x = -1000;
         score += 10;
+        message.textContent = "⚡ Nemico respinto dallo scudo!";
+
+      } else if (player.dashing) {
+        enemy.x = -1000;
+        score += 10;
+
       } else {
         gameState = "GAMEOVER";
+        stopMusic();
+
         message.textContent = "Partita terminata!";
+
         keys.space = false;
         keys.shift = false;
+        shieldRequested = false;
+
+        deactivateShield();
+        break;
       }
     }
   }
 
   // SALVATAGGIO PERSONE
 
-  for (const person of people) {
-    if (collides(player, person)) {
-      person.x = -1000;
-      savedPeople++;
-      score += 25;
+  if (gameState === "PLAY") {
+    for (const person of people) {
+      if (collides(player, person)) {
 
-      message.textContent =
-        "❤️ Persona salvata! Totale: " + savedPeople;
+        person.x = -1000;
+        savedPeople++;
+        score += 25;
+
+        // LO SCUDO SI SPEGNE QUANDO SALVIAMO
+
+        if (player.shieldActive) {
+          deactivateShield();
+        }
+
+        message.textContent =
+          "❤️ Persona salvata! Totale: " + savedPeople;
+      }
     }
   }
 
